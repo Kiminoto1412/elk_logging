@@ -1,0 +1,59 @@
+version: "3.8"
+
+services:
+  elasticsearch:
+    image: docker.elastic.co/elasticsearch/elasticsearch:8.13.4
+    container_name: elasticsearch
+    environment:
+      - node.name=es01
+      - cluster.name=es-docker-cluster
+      - discovery.type=single-node
+      - bootstrap.memory_lock=true
+      - xpack.security.enabled=true
+      - xpack.security.http.ssl.enabled=false
+      - ELASTIC_PASSWORD=changeme
+      - ES_JAVA_OPTS=-Xms1g -Xmx1g
+    ulimits:
+      memlock:
+        soft: -1
+        hard: -1
+    ports:
+      - 9200:9200
+    volumes:
+      - esdata:/usr/share/elasticsearch/data
+      - ./init:/usr/share/elasticsearch/config/init
+      - kibana-token:/usr/share/elasticsearch/config  # สร้าง token ไว้ที่นี่
+    healthcheck:
+      test: ["CMD-SHELL", "curl -s -u elastic:changeme http://localhost:9200/_cluster/health | grep -q '\"status\":\"green\"\\|\"status\":\"yellow\"'"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+    command: >
+      bash -c "chmod +x /usr/share/elasticsearch/config/init/create_token.sh && 
+               /usr/share/elasticsearch/config/init/create_token.sh && 
+               /usr/local/bin/docker-entrypoint.sh"
+
+  kibana:
+    image: docker.elastic.co/kibana/kibana:8.13.4
+    container_name: kibana
+    depends_on:
+      - elasticsearch
+    environment:
+      - ELASTICSEARCH_HOSTS=http://elasticsearch:9200
+      - KIBANA_SERVICE_ACCOUNT_TOKEN_FILE=/usr/share/kibana/config/kibana.token
+    ports:
+      - 5601:5601
+    volumes:
+      - kibana-token:/kibana-token
+    command: >
+      bash -c "
+        echo '⏳ Waiting for kibana.token...';
+        while [ ! -f /kibana-token/kibana.token ]; do sleep 2; done;
+        echo '✅ Token found. Starting Kibana...';
+        cp /kibana-token/kibana.token /usr/share/kibana/config/kibana.token &&
+        /usr/local/bin/kibana-docker
+      "
+
+volumes:
+  esdata:
+  kibana-token:
